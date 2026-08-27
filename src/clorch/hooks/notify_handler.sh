@@ -24,8 +24,18 @@ _escape_applescript() {
 STATE_DIR="${CLORCH_STATE_DIR:-/tmp/clorch/state}"
 mkdir -p "$STATE_DIR"
 
-# Read JSON from stdin
-INPUT_JSON="$(cat)"
+# Read JSON from stdin.
+#
+# Bounded deliberately. A bare `cat` blocks until EOF, so if the caller keeps
+# the pipe open the hook never returns and Claude Code kills it with
+# "<Event> hook timed out after 30s — output discarded", losing the event.
+# Raising the hook timeout does not help: it lengthens the hang rather than
+# ending it. CLORCH_STDIN_TIMEOUT is overridable for testing.
+#
+# The bound sits far above a healthy invocation (sub-second) and far below any
+# hook timeout, so normal runs are unaffected while a stuck pipe degrades to
+# whatever was already delivered instead of wedging the prompt.
+INPUT_JSON="$(timeout "${CLORCH_STDIN_TIMEOUT:-5}" cat || true)"
 
 # Extract session_id — bail out if missing or invalid
 SESSION_ID="$(echo "$INPUT_JSON" | jq -r '.session_id // empty')"
