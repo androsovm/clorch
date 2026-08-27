@@ -157,8 +157,21 @@ def _merge_hooks(existing: dict, orch_hooks: dict) -> dict:
                 break
 
         if orch_idx is not None:
-            # Replace existing orch entry in-place.
-            event_list[orch_idx] = orch_rules[0]
+            # Replace only OUR hooks inside that rule, keeping any others.
+            #
+            # A rule object is a matcher group and may hold several hooks from
+            # different tools. _is_orch_hook() is true when *any* hook in the
+            # group is ours, so replacing the whole group silently deletes a
+            # co-installed third-party hook that happens to share the matcher.
+            rule = event_list[orch_idx]
+            orch_rule = orch_rules[0]
+            foreign = [
+                h for h in rule.get("hooks", [])
+                if _ORCH_MARKER not in h.get("command", "")
+            ]
+            rule["hooks"] = list(orch_rule.get("hooks", [])) + foreign
+            if "matcher" in orch_rule:
+                rule["matcher"] = orch_rule["matcher"]
         else:
             # Append our rule to the existing list.
             event_list.append(orch_rules[0])
